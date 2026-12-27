@@ -1,0 +1,55 @@
+--- a/cookbook/views/api.py
++++ b/cookbook/views/api.py
+@@ -3528,14 +3528,11 @@
+         event = Event()
+         event['uid'] = f'mealplan-{p.id}@tandoor.recipes'
+ 
+-        start_date_time = p.from_date
+-        end_date_time = p.to_date if p.to_date else p.from_date
++        start_date = timezone.localtime(p.from_date).date()
++        end_date = max(timezone.localtime(p.to_date or p.from_date).date(), start_date)
+ 
+-        if end_date_time <= start_date_time:
+-            end_date_time = start_date_time + datetime.timedelta(minutes=60)
+-
+-        event.add('dtstart', start_date_time)
+-        event.add('dtend', end_date_time)
++        event.add('dtstart', start_date)
++        event.add('dtend', end_date + datetime.timedelta(days=1))
+ 
+         event['summary'] = f'{p.meal_type.name}: {p.get_label()}'
+         event['description'] = p.note
+--- a/cookbook/tests/api/test_api_meal_plan.py
++++ b/cookbook/tests/api/test_api_meal_plan.py
+@@ -1,5 +1,5 @@
+ import json
+-from datetime import time, timedelta
++from datetime import datetime, time, timedelta
+ from django.utils import timezone
+ 
+ import pytest
+@@ -248,8 +248,8 @@
+     assert event['uid'] == f'mealplan-{obj_1.id}@tandoor.recipes'
+     assert event['summary'] == f'{obj_1.meal_type.name}: {obj_1.get_label()}'
+     assert event['description'] == obj_1.note
+-    assert event.decoded('dtstart').date() == timezone.now().date()
+-    assert event.decoded('dtend').date() == timezone.now().date()
++    assert event.decoded('dtstart') == timezone.localdate()
++    assert event.decoded('dtend') == timezone.localdate() + timedelta(days=1)
+ 
+ 
+ def test_ical_event_timezone_aware(space_1, recipe_1_s1, u1_s1):
+@@ -273,11 +273,8 @@
+ 
+     event = events[0]
+     dtstart = event.decoded('dtstart')
+-    # Must be timezone-aware
+-    assert dtstart.tzinfo is not None
+-    # Time should come from from_date (14:30), not meal_type.time (12:00)
+-    assert dtstart.hour == 14
+-    assert dtstart.minute == 30
++    assert not isinstance(dtstart, datetime)
++    assert dtstart == timezone.localdate(specific_time)
+ 
+ 
+ def test_ical_event_minimum_duration(space_1, recipe_1_s1, u1_s1):
